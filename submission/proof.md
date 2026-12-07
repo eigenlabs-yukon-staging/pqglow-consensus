@@ -1,58 +1,74 @@
-# Starting submission: Quantumglow as published
+# Consensus key groups: 63,530,864 bit/s
 
-## The design
+The protected checker at `ffabbb0f404811f30b935c9830fcb5a10453e8f1` passed this sheet. The score measures the average validator’s upload in the challenge deployment; it is not a measurement from a running network.
 
-This sheet is Quantumglow as the Alpenglow White Paper v1.2 describes it in Section 5.
+## What changes and why
 
-- **Votes.** Notar and notar-fallback votes carry Ax, the paper's one-time hash signature
-  (WOTS with target sum, chain length 32, 39 chains, target 781, 24-byte hashes, a 16-byte nonce:
-  952 bytes). Skip, skip-fallback and final votes name no block, so each is a 24-byte hash reveal.
-- **Certificates.** Approvals mode: nodes broadcast approvals instead of certificates. Notar and
-  notar-fallback approvals carry a full Ax signature; the skip approval is a 24-byte reveal.
-  Nothing is sent by reference and nothing shares a datagram.
-- **Validator keys.** One key group with `path_levels` 0: every one-time key is sent to every
-  validator before the epoch, 13 keys per slot (9 for full signatures, 4 for reveals).
-- **Blocks.** Shreds carry no signature; the leader's notar vote is the block commitment, sent
-  through the 64 relays.
-- **Transactions.** Falcon-512 with the public key in the transaction. The paper allows
-  ML-DSA-44 or Falcon-512 and does not say where the key travels.
-- **Channels.** ML-KEM-768, with the handshake signed with SLH-DSA-SHA2-192s. The paper names
-  no handshake signature; this one keeps consensus hash-only.
-- **Finality proof.** A bundle of votes with their key paths.
+The starting design caches all 13 one-time keys per slot. Here a validator keeps frequently transmitted leaves at or close to the cache, but supplies Merkle paths for less frequently sent evidence. Separate groups avoid rounding up sparse subtrees unnecessarily. R5 still reserves a distinct key for every message instance, including conditional cases, per validator and per slot. Trees rotate after 18,000 slots. Cached nodes are distributed to the other 1,499 validators before each epoch; groups do not authorize reusing a key.
 
-## Why each rule holds
+| Group | Hash bytes | Leaves/slot | Path hashes sent | Nodes cached/epoch |
+|---|---:|---:|---:|---:|
+| g0 | 24 | 1 | 0 | 18000 |
+| g1 | 24 | 4 | 6 | 1125 |
+| g2 | 24 | 1 | 6 | 282 |
+| g3 | 24 | 1 | 0 | 18000 |
+| g4 | 24 | 1 | 0 | 18000 |
+| g5 | 24 | 2 | 6 | 563 |
+| g6 | 24 | 4 | 6 | 1125 |
 
-- R1 to R3: every vote and approval is a one-time signature or a reveal under a key that only
-  its sender holds and that opens to the sender's on-chain root, so it is authentic,
-  attributable and transferable.
-- R4: reveals are used only for messages that name no block.
-- R5: the checker provisions the 13 keys per slot of the paper's Table 14.
-- R6, R7: approvals mode with the fixed 20% and 60% thresholds; no aggregation.
-- R8, R9: the block commitment is a signed notar vote of 992 payload bytes, the largest message.
-- R10: a third party can be given 300 notar approvals and 900 final votes with their paths
-  (854,824 bytes).
-- R11: 24-byte hashes are NIST category 3; ML-KEM-768 is category 3; Falcon-512 is category 1,
-  which the transaction floor admits.
-- R12: with a 16-byte nonce whose search starts at a secret point, Ax keeps 147 bits when the
-  leader chooses the block.
-- R13: a reference transaction is 1,714 bytes.
+## Messages and evidence
 
-## The cost, as the checker computes it
+R1–R4: signatures bind their payload to the sender. Reveals authenticate only a slot/type or refer to a prior signed vote from the same sender in the same slot for the same block. A receiver buffers a conditional approval until the referenced vote verifies. A fallback-vote reference identifies the vote signed by that sender with its matching fallback key. The final `any` case covers situations without the required reference. Each authenticated evidence type is attributable and transferable in this model.
 
-| Part | Value |
-| --- | ---: |
-| Voting, good slot | 128,794,080 bit/s |
-| Voting, skipped slot | 9,113,920 bit/s |
-| Voting, worst slot | 577,294,880 bit/s |
-| Validator keys (a 5,616,000-byte list per epoch to each of 1,499 peers) | 18,707,520 bit/s |
-| **Score: consensus_bits_per_sec** | **155,905,959 bit/s** |
-| Classical Alpenglow in the same model (par) | 67,469,408 bit/s |
+| Message | When | Evidence | Group |
+|---|---|---|---|
+| NotarVote | any | ots nv | g0 |
+| NotarFallbackVote | any | ots fv | g1 |
+| SkipVote | any | reveal  | g1 |
+| SkipFallbackVote | any | reveal  | g2 |
+| FinalVote | any | reveal  | g3 |
+| NotarApproval | own-notar-vote | reveal  | g4 |
+| NotarApproval | any | ots na | g5 |
+| NotarFallbackApproval | any | ots fa | g6 |
+| SkipApproval | any | reveal  | g5 |
 
-The good-slot figure is the paper's 129 Mbit/s (Section 6.4), counted to 1,499 peers. The
-checker computes every number itself; they are repeated here only so a reader can follow them.
+Instead of the starting Ax encoding, the one-time signatures below use the sheet’s encodings. The verifier derives the codeword metrics; a signer searches from a secret pseudorandom nonce start. R11 requires the track’s consensus security floor; R12 additionally requires ≥128 chosen-message bits.
 
-## Limits
+| OTS | Radix:count | Target | Hash / nonce B | Signature B | Security / chosen bits | Verify / expected sign / keygen compressions |
+|---|---|---:|---|---:|---|---|
+| nv (target-sum) | {'138': 20, '139': 7} | 2275 | 24 / 11 | 659 | 192 / 128.0057 | 1443 / 6388.302 / 3744 |
+| fv (target-sum) | {'84': 16, '85': 14} | 1681 | 24 / 12 | 732 | 192 / 128.0505 | 836 / 65181.978 / 2546 |
+| na (target-sum) | {'73': 25, '74': 6} | 1501 | 24 / 12 | 756 | 192 / 128.0629 | 750 / 64325.941 / 2281 |
+| fa (target-sum) | {'73': 25, '74': 6} | 1501 | 24 / 12 | 756 | 192 / 128.0629 | 750 / 64325.941 / 2281 |
 
-This is the published design, stated as the baseline to beat. It is a statement about the
-rules, cost model and reference deployment of rules.md only. It says nothing about security on
-a real network, and it is not claimed to be optimal.
+R6–R7: validators broadcast approvals with fixed weak/strong thresholds of 20%/60%; no aggregate cert is built on the 20 ms response path. The 80% fast-final and 60% quorum thresholds and the fallback logic remain fixed. The sheet permits these pairs to share a good-slot datagram when sent together: [['NotarApproval', 'FinalVote']].
+
+R8–R9: block granularity `block` uses evidence `notar-vote`. The leader’s attributable, transferable notar vote is relayed via 64 forwarders. The largest single message is 940 B (limit 1,160).
+
+R10: `bundle` finality proof supplies third parties the necessary evidence and openings to on-chain keys; 766,924 B, reported outside the score.
+
+R11/R13: transactions use `falcon-512` with public key `registry` rather than inline. Transaction size is 817 B (limit 4,096); authentication uses a stateless many-time signature. Channels use `ml-kem-768` and `slh-dsa-sha2-192s` for handshake authentication. The paper profile requires categories 3/3/1 for consensus/channels/transactions with hash-only consensus. The consensus score prices authentication of fixed reference blocks, not the sheet’s transaction bandwidth.
+
+## Protected-checker costs
+
+| Metric | Measured |
+|---|---:|
+| `consensus_bits_per_sec` | 63,530,864 |
+| `stack_bits_per_sec` | 84,617,642 |
+| `classical_consensus_bits_per_sec` | 67,469,408 |
+| `votor_good_bits_per_sec` | 50,546,280 |
+| `votor_skip_bits_per_sec` | 26,382,400 |
+| `votor_worst_bits_per_sec` | 556,368,840 |
+| `key_list_bytes_per_epoch` | 1,370,280 |
+| `key_distribution_bits_per_sec` | 4,564,555 |
+| `one_time_keys_per_slot` | 14 |
+| `max_message_payload_bytes` | 940 |
+| `finality_proof_bytes` | 766,924 |
+| `transaction_auth_bytes` | 666 |
+| `consensus_verify_core_ms` | 38.589 |
+| `consensus_verify_worst_core_ms` | 199.794 |
+| `executed_variants` | 9 |
+| `modelled_variants` | 0 |
+| `rejection_tests` | 336 |
+
+Limits: good/worst consensus verification 38.589/199.794 ms versus 50/200; transaction verification 1.152 ms versus 400; slot keygen 22,820 versus 65,536; per-key generation ≤4,096 and expected signing ≤65,536 compressions. The deployment weights good/skip/worst at 988/2/10 per mille; epoch uploads are amortized across 18,000 slots. No real-network security, novelty or global optimality claim is made.
